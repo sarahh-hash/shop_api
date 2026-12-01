@@ -19,7 +19,7 @@ class IsAnon(BasePermission):
 class CanEditWithIn15Minutes(BasePermission):
     def has_object_permission(self, request, view, obj):
         time_passed = timezone.now() - obj.created_at
-        return time_passed <= timedelta(minutes=1)
+        return time_passed <= timedelta(minutes=15)
 from rest_framework.permissions import BasePermission
 
 class IsModerator(BasePermission):

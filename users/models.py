@@ -7,6 +7,7 @@ class  CustomUser(AbstractBaseUser,PermissionsMixin):
     email = models.EmailField(unique=True)
     hands = models.IntegerField(default=2)
     phone_number = models.CharField(max_length=12, blank=True,null=True)
+    birthdate = models.DateField(blank=True, null=True)
     objects = CustomUserManager()
     REQUIRED_FIELDS = ["hands", "phone_number"]
     USERNAME_FIELD = "email"
@@ -21,4 +22,3 @@ class ConfirmationCode(models.Model):
    
     def __str__(self):
         return f"Код подтверждения для {self.user.email}"
-    
