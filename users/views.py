@@ -1,14 +1,14 @@
 import secrets
 
 from django.contrib.auth import authenticate
+from django.core.mail import send_mail
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
-from django.core.mail import send_mail
-from django.db import transaction
 from rest_framework.authtoken.models import Token
 from rest_framework_simplejwt.views import TokenObtainPairView
+
 from drf_yasg.utils import swagger_auto_schema
 
 from users.serializers import (
@@ -16,34 +16,50 @@ from users.serializers import (
     AuthValidateSerializer,
     ConfirmationSerializer,
     CustomTokenObtainPairSerializer
-    
 )
 
-from users.models import ConfirmationCode, CustomUser
+from users.models import CustomUser
+from users.redis_client import redis_client
+
 
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+
+
 @swagger_auto_schema(
     method='post',
     request_body=RegisterValidateSerializer
 )
-
-
 @api_view(['POST'])
 def registration_api_view(request):
 
     serializer = RegisterValidateSerializer(data=request.data)
-
     serializer.is_valid(raise_exception=True)
-
-   
 
     code = str(secrets.randbelow(900000) + 100000)
 
-    with transaction.atomic():
-        user = CustomUser.objects.create_user(is_active=False, **serializer.validated_data)
-        ConfirmationCode.objects.create(user=user, code=code)
-    send_mail('Код подтверждения', code, None, [user.email])
+    user = CustomUser.objects.create_user(
+        is_active=False,
+        **serializer.validated_data
+    )
+
+    # Сохраняем код в Redis на 5 минут
+    redis_key = f"confirmation_code:{user.id}"
+
+    redis_client.setex(
+        redis_key,
+        300,
+        code
+    )
+
+    # Отправляем код на email
+    send_mail(
+        'Код подтверждения',
+        code,
+        None,
+        [user.email]
+    )
+
     return Response(
         data={'user_id': user.id},
         status=status.HTTP_201_CREATED
@@ -58,7 +74,6 @@ def registration_api_view(request):
 def authorization_api_view(request):
 
     serializer = AuthValidateSerializer(data=request.data)
-
     serializer.is_valid(raise_exception=True)
 
     user = authenticate(
@@ -90,19 +105,42 @@ def authorization_api_view(request):
 def confirmation_api_view(request):
 
     serializer = ConfirmationSerializer(data=request.data)
-
     serializer.is_valid(raise_exception=True)
 
     user_id = serializer.validated_data.get('user_id')
+    code = serializer.validated_data.get('code')
 
-    user = CustomUser.objects.get(id=user_id)
+    try:
+        user = CustomUser.objects.get(id=user_id)
+    except CustomUser.DoesNotExist:
+        return Response(
+            {'message': 'Пользователь не найден!'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    redis_key = f"confirmation_code:{user.id}"
+
+    saved_code = redis_client.get(redis_key)
+
+    if saved_code is None:
+        return Response(
+            {'message': 'Код истёк или не существует!'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if saved_code != code:
+        return Response(
+            {'message': 'Неверный код!'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    # Удаляем код после успешного использования
+    redis_client.delete(redis_key)
 
     user.is_active = True
-    user.save()
-
-    ConfirmationCode.objects.get(user=user).delete()
+    user.save(update_fields=['is_active'])
 
     return Response(
-        data={'message': 'Пользователь успешно подтверждён!'},
+        {'message': 'Пользователь успешно подтверждён!'},
         status=status.HTTP_200_OK
     )
