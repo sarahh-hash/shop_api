@@ -2,6 +2,7 @@ import secrets
 
 from django.contrib.auth import authenticate
 from django.core.mail import send_mail
+from users.tasks import send_welcome_email
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -139,7 +140,7 @@ def confirmation_api_view(request):
 
     user.is_active = True
     user.save(update_fields=['is_active'])
-
+    send_welcome_email.delay(user.email)
     return Response(
         {'message': 'Пользователь успешно подтверждён!'},
         status=status.HTTP_200_OK

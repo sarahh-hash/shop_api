@@ -11,6 +11,7 @@ from rest_framework.viewsets import ModelViewSet
 from rest_framework import permissions
 from common.permissions import CanEditWithIn15Minutes, IsAnon, IsAuth, IsModerator
 from django.db.models import Avg
+from django.core.cache import cache
 
 from .models import Category, Product, Review
 
@@ -52,16 +53,25 @@ class ProductListAPIView(ListCreateAPIView):
     queryset = Product.objects.all()
     serializer_class = ProductSerializer
     pagination_class = TotalPagination
+
     permission_classes = [
         IsAnon | IsAuth | IsModerator
     ]
+    def list(self, request, *args, **kwargs):
+        from product.tasks import download
+        download.delay()
+        from product.tasks import count_products
+        count_products.delay()
+        return super().list(request, *args, **kwargs)
+    
+
     def create(self, request, *args, **kwargs):
         validate_product_creation_age(request.auth)
         return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
-
+       
 
 class ProductDetailAPIView(RetrieveUpdateDestroyAPIView):
     queryset = Product.objects.all()
