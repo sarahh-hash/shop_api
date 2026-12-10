@@ -4,6 +4,7 @@ from rest_framework.generics import (
     RetrieveUpdateDestroyAPIView,
     ListCreateAPIView
 )
+from common.validators import validate_product_creation_age
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.viewsets import ModelViewSet
 
@@ -54,9 +55,16 @@ class ProductListAPIView(ListCreateAPIView):
     permission_classes = [
         IsAnon | IsAuth | IsModerator
     ]
+    def create(self, request, *args, **kwargs):
+        validate_product_creation_age(request.auth)
+        return super().create(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user)
+
 
 class ProductDetailAPIView(RetrieveUpdateDestroyAPIView):
-    queryset = Category.objects.all()
+    queryset = Product.objects.all()
     serializer_class = ProductSerializer
     lookup_field ='id'
 
@@ -70,18 +78,18 @@ class ProductDetailAPIView(RetrieveUpdateDestroyAPIView):
         return ProductSerializer
 
 class ReviewListAPIView(ListCreateAPIView):
-    queryset = Product.objects.all()
+    queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     pagination_class = TotalPagination
 
 class ReviewDetailAPIView(RetrieveUpdateDestroyAPIView):
-    queryset = Category.objects.all()
+    queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     lookup_field ='id'
     def get_serializer_class(self):
         if self.request.method == 'GET':
             return ReviewDetailSerializer
-        return ProductSerializer
+        return ReviewSerializer
 
 
 class ProductReviewsAPIView(APIView):

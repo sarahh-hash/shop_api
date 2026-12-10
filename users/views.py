@@ -5,24 +5,30 @@ from django.contrib.auth import authenticate
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
-
+from django.core.mail import send_mail
+from django.db import transaction
 from rest_framework.authtoken.models import Token
-
+from rest_framework_simplejwt.views import TokenObtainPairView
 from drf_yasg.utils import swagger_auto_schema
 
 from users.serializers import (
     RegisterValidateSerializer,
     AuthValidateSerializer,
-    ConfirmationSerializer
+    ConfirmationSerializer,
+    CustomTokenObtainPairSerializer
+    
 )
 
 from users.models import ConfirmationCode, CustomUser
 
-
+class CustomTokenObtainPairView(TokenObtainPairView):
+    serializer_class = CustomTokenObtainPairSerializer
 @swagger_auto_schema(
     method='post',
     request_body=RegisterValidateSerializer
 )
+
+
 @api_view(['POST'])
 def registration_api_view(request):
 
@@ -30,22 +36,14 @@ def registration_api_view(request):
 
     serializer.is_valid(raise_exception=True)
 
-    email = serializer.validated_data.get('email')
-    password = serializer.validated_data.get('password')
-
-    user = CustomUser.objects.create_user(
-        email=email,
-        password=password,
-        is_active=False
-    )
+   
 
     code = str(secrets.randbelow(900000) + 100000)
 
-    ConfirmationCode.objects.create(
-        user=user,
-        code=code
-    )
-
+    with transaction.atomic():
+        user = CustomUser.objects.create_user(is_active=False, **serializer.validated_data)
+        ConfirmationCode.objects.create(user=user, code=code)
+    send_mail('Код подтверждения', code, None, [user.email])
     return Response(
         data={'user_id': user.id},
         status=status.HTTP_201_CREATED

@@ -20,7 +20,7 @@ class Product(BaseModel):
         Category,
         on_delete=models.CASCADE,
     )
-    owner = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
+    owner = models.ForeignKey(CustomUser, on_delete=models.CASCADE,null = True)
 
     def __str__(self):
         return self.title
